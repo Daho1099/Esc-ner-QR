@@ -10303,7 +10303,7 @@ function onCode(txt){const now=Date.now();if(txt===last&&now-lastAt<2500)return;
 const vid=$('vid'),cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
 let stream=null,det=null,running=false,busy=false,lastTick=0;
 if('BarcodeDetector' in window){try{BarcodeDetector.getSupportedFormats().then(f=>{if(f.includes('qr_code'))det=new BarcodeDetector({formats:['qr_code']})}).catch(()=>{})}catch{}}
-async function tick(t){if(!running)return;requestAnimationFrame(tick);if(busy||t-lastTick<90||vid.readyState<2)return;lastTick=t;busy=true;
+async function tick(t){if(!running)return;requestAnimationFrame(tick);if(vid.paused&&vid.srcObject){try{vid.play().catch(()=>{})}catch{}}if(busy||t-lastTick<90||vid.readyState<2||!vid.videoWidth)return;lastTick=t;busy=true;
   try{let txt=null;
     if(det){const r=await det.detect(vid);if(r&&r[0])txt=r[0].rawValue}
     else{const vw=vid.videoWidth,vh=vid.videoHeight,s=Math.min(vw,vh)*.8,sz=Math.min(640,s);cv.width=cv.height=sz;
@@ -10312,12 +10312,12 @@ async function tick(t){if(!running)return;requestAnimationFrame(tick);if(busy||t
 async function startCam(){const m=$('startMsg');
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){m.textContent='Este navegador no deja usar la cámara aquí. Abre el archivo desde una página https (no como archivo suelto).';return}
   try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
-    vid.srcObject=stream;await vid.play();running=true;$('start').hidden=true;$('pause').hidden=false;$('pause').textContent='Pausar';
+    vid.muted=true;vid.playsInline=true;vid.setAttribute('playsinline','');vid.srcObject=stream;running=true;$('start').hidden=true;try{vid.play().catch(()=>{})}catch{};$('pause').hidden=false;$('pause').textContent='Pausar';
     const tr=stream.getVideoTracks()[0];try{const c=tr.getCapabilities?tr.getCapabilities():{};if(c.focusMode&&c.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]});$('torch').hidden=!c.torch}catch{}
     beep(1760,1);requestAnimationFrame(tick)}
   catch(e){m.textContent=e&&e.name==='NotAllowedError'?'No diste permiso a la cámara. Actívalo en la configuración del navegador y vuelve a tocar Abrir cámara.':'No pude abrir la cámara ('+(e&&e.name||'error')+').'}}
 function stopCam(){running=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('start').hidden=false;$('pause').hidden=true;$('torch').hidden=true;$('go').textContent='Seguir escaneando'}
-$('go').addEventListener('click',startCam);
+$('go').addEventListener('click',startCam);vid.addEventListener('click',()=>{try{vid.play()}catch{}});
 $('pause').addEventListener('click',stopCam);
 $('torch').addEventListener('click',async()=>{const tr=stream&&stream.getVideoTracks()[0];if(!tr)return;const on=$('torch').getAttribute('aria-pressed')!=='true';try{await tr.applyConstraints({advanced:[{torch:on}]});$('torch').setAttribute('aria-pressed',on)}catch{toast('Este teléfono no deja prender la linterna')}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&running)stopCam()});
