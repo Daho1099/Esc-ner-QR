@@ -35,7 +35,8 @@ input{min-height:46px;border:1px solid var(--line);border-radius:10px;padding:8p
 .tools button{background:rgba(0,0,0,.55);color:#fff;border-color:rgba(255,255,255,.4);min-height:40px;font-size:14px}
 .tools button[aria-pressed=true]{background:#fff;color:#000}
 .flash{position:absolute;left:10px;right:10px;top:10px;border-radius:12px;padding:10px 12px;font-weight:800;font-size:17px;color:#fff;background:var(--ok);opacity:0;transform:translateY(-8px);transition:opacity .15s,transform .15s;pointer-events:none}
-.flash.on{opacity:1;transform:none}.flash.warn{background:var(--warn);color:#18181b}.flash.bad{background:var(--red)}
+.flash.on{opacity:1;transform:none}.flash.over{background:var(--red);font-size:21px;padding:16px 14px;box-shadow:0 0 0 6px rgba(255,255,255,.9)}.box.over{border-color:var(--red);border-width:6px}
+.flash.warn{background:var(--warn);color:#18181b}.flash.bad{background:var(--red)}
 .flash small{display:block;font-weight:600;font-size:13px;opacity:.9}
 .stat{display:flex;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .stat .n{font-size:44px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
@@ -48,6 +49,8 @@ main{padding:8px 16px calc(96px + env(safe-area-inset-bottom))}
 .it .p{font-weight:700;overflow-wrap:anywhere}.it .p small{color:var(--mute);font-weight:600;margin-left:6px}
 .it .p span{display:block;font-weight:400;font-size:13px;color:var(--mute)}
 .it button{min-height:38px;font-size:14px;padding:4px 10px}
+.it .qn{min-height:32px;padding:2px 10px;margin-left:6px;font-size:14px;border-radius:99px;background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.it.over{background:#ffe3e3;color:#18181b}.it.over .p span{color:#7d0d12;font-weight:700}.it.done .qn{background:#12a150;border-color:#12a150;color:#fff}
 .it button.sure{background:var(--red);border-color:var(--red);color:#fff}
 .empty{padding:26px 8px;text-align:center;color:var(--mute)}
 .empty b{display:block;color:var(--ink);font-size:19px;margin-bottom:4px}
@@ -10262,43 +10265,58 @@ function parseQR(t){t=String(t||'').trim();const i=t.indexOf('#');if(i<0)return 
 function info(key){const p=String(key).split('~');const mark=p[0]||'',stamp=p[1]||'',kn=(p[p.length-1]||'').split('-'),k=+kn[0],n=+kn[1];
   return{mark,stamp,qty:n>1?k+'/'+n:'',label:stamp?mark+' / TQ '+stamp:mark}}
 const nameOf=b=>names[b]||(lists[b]&&lists[b].name)||(()=>{try{return decodeURIComponent(new URL(b).pathname).replace(/\//g,' ').replace(/_/g,' ').trim()}catch{return b}})();
+const N=s=>+s.n||1;
+const pcsOf=arr=>arr.reduce((t,s)=>t+N(s),0);
+const isRep=(base,key)=>{const p=key.split('~');return !/^\d+-\d+$/.test(p[p.length-1]||'')||!!(lists[base]&&lists[base].exp[key]>1)};
+const expOf=(base,key)=>{const l=lists[base]&&lists[base].exp[key];if(l)return l;const s=scans.find(x=>x.base===base&&x.key===key);return s&&+s.exp||0};
+const stOf=s=>{const E=expOf(s.base,s.key),n=N(s);return !E?'':n===E?'Completo':n>E?'De más '+(n-E):'Faltan '+(E-n)};
+function gotOf(base){const L=lists[base];if(!L)return 0;return scans.filter(s=>s.base===base&&L.set.has(s.key)).reduce((t,s)=>t+Math.min(N(s),L.exp[s.key]||0),0)}
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 
 /* ---- sound / feedback ---- */
 let ac=null;function beep(f,ms,n=1){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();for(let i=0;i<n;i++){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*(ms/1000+.06);
   o.type='square';o.frequency.value=f;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+ms/1000);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+ms/1000)}}catch{}}
 const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch{}};
-let ft;function flash(kind,main,sub){const f=$('flash');f.className='flash on '+kind;f.innerHTML=esc(main)+(sub?`<small>${esc(sub)}</small>`:'');$('box').className='box '+kind;clearTimeout(ft);ft=setTimeout(()=>{f.className='flash';$('box').className='box'},kind==='ok'?900:1600)}
+let ft;function flash(kind,main,sub){const f=$('flash');f.className='flash on '+kind;f.innerHTML=esc(main)+(sub?`<small>${esc(sub)}</small>`:'');$('box').className='box '+kind;clearTimeout(ft);ft=setTimeout(()=>{f.className='flash';$('box').className='box'},kind==='ok'?900:kind==='over'?3200:1600)}
 let tt;function toast(m){const t=$('toast');t.textContent=m;t.className='on';clearTimeout(tt);tt=setTimeout(()=>t.className='',2600)}
 
 /* ---- render ---- */
 let sureId=null;
 function render(){const q=$('q').value.trim().toLowerCase();
-  $('count').textContent=scans.length.toLocaleString('es-MX');
+  $('count').textContent=pcsOf(scans).toLocaleString('es-MX');const nOver=scans.filter(s=>{const E=expOf(s.base,s.key);return E&&N(s)>E}).length;
   const bases=[...new Set(scans.map(s=>s.base))];const b=bases[bases.length-1]||Object.keys(lists)[0];
   const L=b&&lists[b];
-  if(L){const set=new Set(L.items);const got=scans.filter(s=>s.base===b&&set.has(s.key)).length;const pc=got/L.items.length*100;
-    $('sum').innerHTML=`<b>${esc(nameOf(b))}</b><br>${got.toLocaleString('es-MX')} de ${L.items.length.toLocaleString('es-MX')} · ${(Math.round(pc*10)/10).toLocaleString('es-MX')}% · faltan ${(L.items.length-got).toLocaleString('es-MX')}<div class="meter"><i style="width:${Math.min(100,pc)}%"></i></div>`}
-  else $('sum').innerHTML=`<b>stickers escaneados</b><br>${b?esc(nameOf(b))+' · ':''}Carga la lista de stickers para ver el %.`;
+  if(L){const got=gotOf(b);const pc=got/L.items.length*100;
+    $('sum').innerHTML=`<b>${esc(nameOf(b))}</b><br>${got.toLocaleString('es-MX')} de ${L.items.length.toLocaleString('es-MX')} · ${(Math.round(pc*10)/10).toLocaleString('es-MX')}% · faltan ${(L.items.length-got).toLocaleString('es-MX')}${nOver?`<br><b style="color:var(--red)">⚠ ${nOver} ${nOver===1?'pieza':'piezas'} con de más</b>`:''}<div class="meter"><i style="width:${Math.min(100,pc)}%"></i></div>`}
+  else $('sum').innerHTML=`<b>piezas escaneadas</b><br>${b?esc(nameOf(b))+' · ':''}Carga la lista de stickers para ver el %.${nOver?`<br><b style="color:var(--red)">⚠ ${nOver} ${nOver===1?'pieza':'piezas'} con de más</b>`:''}`;
   const rs=scans.map((s,i)=>({s,i})).filter(({s})=>!q||s.key.toLowerCase().includes(q)).reverse();
   $('list').innerHTML=rs.length?rs.slice(0,300).map(({s,i})=>{const f=info(s.key),d=new Date(s.at);const out=lists[s.base]&&!lists[s.base].set.has(s.key);
-    return `<div class="it"><span class="k">${i+1}</span><div class="p">${esc(f.label)}${f.qty?`<small>${esc(f.qty)}</small>`:''}<span>${d.toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}${bases.length>1?' · '+esc(nameOf(s.base)):''}${out?' · fuera de la lista':''}</span></div><button type="button" data-del="${s.at}" class="${sureId===s.at?'sure':''}">${sureId===s.at?'¿Borrar?':'✕'}</button></div>`}).join('')
+    const E=expOf(s.base,s.key),cl=E&&N(s)>E?' over':E&&N(s)===E?' done':'';
+    return `<div class="it${cl}"><span class="k">${i+1}</span><div class="p">${esc(f.label)}${f.qty?`<small>${esc(f.qty)}</small>`:''}${(N(s)>1||isRep(s.base,s.key))?` <button type="button" class="qn" data-qty="${s.at}">×${N(s).toLocaleString('es-MX')}${E?' de '+E.toLocaleString('es-MX'):''}</button>`:''}<span>${cl===' over'?'⚠ '+esc(stOf(s))+' · ':''}${d.toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}${bases.length>1?' · '+esc(nameOf(s.base)):''}${out?' · fuera de la lista':''}</span></div><button type="button" data-del="${s.at}" class="${sureId===s.at?'sure':''}">${sureId===s.at?'¿Borrar?':'✕'}</button></div>`}).join('')
     :`<div class="empty"><b>${q?'Nada coincide':'Lista vacía'}</b>${q?'':'Abre la cámara y apunta a los QR.'}</div>`;}
 const save=()=>ls.set('esc_scans',scans);
-for(const b in lists)lists[b].set=new Set(lists[b].items);
+const prepList=L=>{L.set=new Set(L.items);L.exp={};L.items.forEach(k=>L.exp[k]=(L.exp[k]||0)+1);return L};
+for(const b in lists)prepList(lists[b]);
+let hist=[];
 
 /* ---- scanning ---- */
-let last='',lastAt=0,badAt=0;
-function onCode(txt){const now=Date.now();if(txt===last&&now-lastAt<2500)return;last=txt;lastAt=now;
+let badAt=0;const seen={};
+function onCode(txt){const now=Date.now(),prev=seen[txt]||0;seen[txt]=now;
   const q=parseQR(txt);
   if(!q){if(now-badAt>2500){badAt=now;flash('bad','Este QR no es de un sticker',txt.slice(0,50));beep(220,180);buzz(200)}return}
-  const f=info(q.key);
+  const f=info(q.key),R=isRep(q.base,q.key),E=expOf(q.base,q.key);
   const dup=scans.find(s=>s.key===q.key&&s.base===q.base);
-  if(dup){flash('warn','Ya escaneado: '+f.label+(f.qty?' '+f.qty:''),'Lo escaneaste a las '+new Date(dup.at).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}));beep(440,120,2);buzz([60,60,60]);return}
-  scans.push({base:q.base,key:q.key,raw:q.raw,at:now});save();
+  if(dup&&R){if(now-prev<1500)return;
+    dup.n=N(dup)+1;hist.push({t:'inc',at:dup.at});save();
+    if(E&&dup.n>E){flash('over','⚠ TE PASASTE: '+f.label,'Llevas '+dup.n+' y deben ser '+E+'. Toca Deshacer si fue error');beep(300,220,3);buzz([300,120,300,120,300])}
+    else if(E&&dup.n===E){flash('ok','✓ Completo: '+f.label,dup.n+' de '+E);beep(1760,80,2);buzz([40,40,40])}
+    else{flash('ok','+1  '+f.label,'×'+dup.n+(E?' de '+E:''));beep(1760,60);buzz(30)}
+    render();return}
+  if(dup){if(now-prev<2500)return;flash('warn','Ya escaneado: '+f.label+(f.qty?' '+f.qty:''),'Lo escaneaste a las '+new Date(dup.at).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}));beep(440,120,2);buzz([60,60,60]);return}
+  scans.push({base:q.base,key:q.key,raw:q.raw,at:now,n:1});hist.push({t:'add',at:now});save();
   const out=lists[q.base]&&!lists[q.base].set.has(q.key);
   if(out){flash('warn','Fuera de la lista: '+f.label+(f.qty?' '+f.qty:''),'Se guardó, revisa la pieza');beep(660,140,2);buzz([60,60,60])}
-  else{flash('ok','✓ '+f.label+(f.qty?'  '+f.qty:''),'#'+scans.length);beep(1760,90);buzz(40)}
+  else{flash('ok','✓ '+f.label+(f.qty?'  '+f.qty:''),R?(E?'1 de '+E+' · cada escaneo suma 1':'Pieza repetida: suma 1 cada vez. Toca ×1 para poner cuántas deben ser'):'#'+scans.length);beep(1760,90);buzz(40)}
   render()}
 
 const vid=$('vid'),cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
@@ -10337,8 +10355,8 @@ $('xls').addEventListener('change',async e=>{const f=e.target.files[0];e.target.
     wb.eachSheet(ws=>{let pc=-1;ws.eachRow(r=>{const v=[];r.eachCell((c,ci)=>{v[ci]=cellText(c).trim()});v.forEach((t,ci)=>{if(!t)return;if(pc<0&&/^project$/i.test(t))pc=ci;
       if(t.includes('#')&&t.includes('~')){const q=parseQR(t);if(q){(by[q.base]=by[q.base]||[]).push(q.key);if(!pn&&pc>=0)pn=v[pc]||''}}})})});
     const bs=Object.keys(by).sort((a,b)=>by[b].length-by[a].length);if(!bs.length){toast('Ese Excel no trae links de QR');return}
-    const b=bs[0],items=[...new Set(by[b])];lists[b]={name:pn||nameOf(b),items,set:new Set(items)};
-    ls.set('esc_lists',Object.fromEntries(Object.entries(lists).map(([k,x])=>[k,{name:x.name,items:x.items}])));render();toast(`Lista cargada: ${lists[b].name}, ${items.length} stickers`)}
+    const b=bs[0],items=by[b].slice();lists[b]=prepList({name:pn||nameOf(b),items});
+    ls.set('esc_lists',Object.fromEntries(Object.entries(lists).map(([k,x])=>[k,{name:x.name,items:x.items}])));render();const nr=Object.values(lists[b].exp).filter(v=>v>1).length;toast(`Lista cargada: ${lists[b].name}, ${items.length} stickers`+(nr?` (${nr} piezas con QR repetido)`:''))}
   catch{toast('No pude leer ese Excel')}});
 
 /* ---- Excel ---- */
@@ -10350,29 +10368,29 @@ $('excel').addEventListener('click',async()=>{if(!scans.length){toast('Todavía 
   const html=bases.map((b,i)=>`<label for="pj${i}">Proyecto${bases.length>1?' '+(i+1)+' ('+cnt[b]+')':''}</label><input id="pj${i}" value="${esc(nameOf(b))}">`).join('')+
     `<div class="row2"><div><label for="fPL">Packing list</label><input id="fPL" value="${esc(m.pl||'')}" placeholder="Ej. 0659"></div><div><label for="fBatch">Batch</label><input id="fBatch" value="${esc(m.batch||'')}" placeholder="Ej. Batch 3"></div></div>
      <div class="row2"><div><label for="fDate">Fecha</label><input id="fDate" type="date" value="${today()}"></div><div><label for="fTot">Total de piezas del proyecto</label><input id="fTot" type="number" inputmode="numeric" value="${esc(totDef)}" placeholder="Para el %"${L?' readonly':''}></div></div>`;
-  const r=await ask('Generar Excel',`${scans.length} stickers escaneados.`,html,[{label:'Cancelar'},{label:'Generar Excel',v:'ok',go:true}]);if(!r)return;
+  const r=await ask('Generar Excel',`${pcsOf(scans).toLocaleString('es-MX')} piezas escaneadas.`,html,[{label:'Cancelar'},{label:'Generar Excel',v:'ok',go:true}]);if(!r)return;
   const V=r.vals;bases.forEach((b,i)=>{if(V['pj'+i])names[b]=V['pj'+i]});ls.set('esc_names',names);ls.set('esc_meta',{pl:V.fPL,batch:V.fBatch});
   if(!L&&+V.fTot){tots[main]=+V.fTot;ls.set('esc_totals',tots)}
   const [y,mo,d]=(V.fDate||today()).split('-');const fecha=`${d}/${mo}/${y}`;
   /* números exactos */
   const ms=scans.filter(s=>s.base===main),total=+V.fTot||0;
-  const enLista=L?ms.filter(s=>L.set.has(s.key)).length:ms.length,fuera=L?ms.length-enLista:0;
+  const enLista=L?gotOf(main):pcsOf(ms),fuera=L?pcsOf(ms.filter(s=>!L.set.has(s.key))):0;
   const pct=total?Math.round(enLista/total*1000)/10:null,faltan=total?Math.max(0,total-enLista):null;
-  const S={v:1,proj:nameOf(main),pl:V.fPL,batch:V.fBatch,fecha,piezas:scans.length,proyPiezas:ms.length,enLista,fuera,total,pct,faltan,lista:!!L,generado:new Date().toISOString()};
+  const S={v:1,proj:nameOf(main),pl:V.fPL,batch:V.fBatch,fecha,piezas:pcsOf(scans),proyPiezas:pcsOf(ms),enLista,fuera,total,pct,faltan,lista:!!L,generado:new Date().toISOString()};
   try{const wb=new ExcelJS.Workbook();wb.creator='Escáner stickers QR';wb.title='Escaneo '+S.proj;wb.description='ESCANEO-QR '+JSON.stringify(S);
     const res=wb.addWorksheet('RESUMEN');res.columns=[{width:28},{width:34}];
     const R=[['PROJECT',S.proj],['PACKING LIST',S.pl],['BATCH',S.batch],['FECHA',fecha],['PIEZAS ESCANEADAS',S.piezas],
       ['TOTAL DE PIEZAS DEL PROYECTO',total||'Sin total'],['PORCENTAJE',pct!=null?pct/100:'Sin total'],['FALTAN',faltan!=null?faltan:'—']];
-    if(L)R.push(['FUERA DE LA LISTA',fuera]);if(bases.length>1)R.push(['OTROS PROYECTOS EN EL ESCANEO',scans.length-ms.length]);
+    if(L)R.push(['FUERA DE LA LISTA',fuera]);const ov=scans.filter(x=>{const E=expOf(x.base,x.key);return E&&N(x)>E});if(ov.length)R.push(['PIEZAS CON DE MÁS',ov.map(x=>info(x.key).label+' (+'+(N(x)-expOf(x.base,x.key))+')').join(', ')]);if(bases.length>1)R.push(['OTROS PROYECTOS EN EL ESCANEO',scans.length-ms.length]);
     res.addRow(['RESUMEN DEL ESCANEO','']);res.mergeCells('A1:B1');const h=res.getCell('A1');h.font={bold:true,size:14,color:{argb:'FFFFFFFF'}};h.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF6B2FA0'}};
     R.forEach(([k,v])=>{const row=res.addRow([k,v]);row.getCell(1).font={bold:true};if(k==='PORCENTAJE'&&typeof v==='number')row.getCell(2).numFmt='0.0%';if(/PIEZAS ESCANEADAS|PORCENTAJE/.test(k))row.getCell(2).font={bold:true,size:16,color:{argb:'FFD71920'}}});
     const sheet=(nm,cols,rows)=>{const ws=wb.addWorksheet(nm);ws.columns=cols.map(([h,w])=>({header:h,width:w}));rows.forEach(r=>ws.addRow(r));
       ws.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF6B2FA0'}}});
       ws.eachRow(r=>r.eachCell(c=>{c.numFmt='@'}));ws.views=[{state:'frozen',ySplit:1}];ws.autoFilter={from:{row:1,column:1},to:{row:1,column:cols.length}};return ws};
-    sheet('Escaneo',[['PROJECT',26],['PIECE',30],['QTY',8],['PACKING LIST',14],['BATCH',14],['FECHA',12],['HORA',10],['QR',60]],
-      scans.map(s=>{const f=info(s.key);return[nameOf(s.base),f.label,f.qty,V.fPL,V.fBatch,fecha,new Date(s.at).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}),s.raw]}));
-    const miss=[];if(L){const got=new Set(ms.map(s=>s.key));L.items.filter(k=>!got.has(k)).forEach(k=>{const f=info(k);miss.push([S.proj,f.label,f.qty,main+'#'+k])})}
-    if(miss.length)sheet('Faltan',[['PROJECT',26],['PIECE',30],['QTY',8],['QR',60]],miss);
+    sheet('Escaneo',[['PROJECT',26],['PIECE',30],['QTY',8],['CANTIDAD',10],['DEBEN SER',10],['ESTADO',14],['PACKING LIST',14],['BATCH',14],['FECHA',12],['HORA',10],['QR',60]],
+      scans.map(s=>{const f=info(s.key);return[nameOf(s.base),f.label,f.qty,String(N(s)),String(expOf(s.base,s.key)||''),stOf(s),V.fPL,V.fBatch,fecha,new Date(s.at).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}),s.raw]}));
+    const miss=[];if(L){const got={};ms.forEach(s=>got[s.key]=(got[s.key]||0)+N(s));Object.keys(L.exp).forEach(k=>{const m=L.exp[k]-(got[k]||0);if(m>0){const f=info(k);miss.push([S.proj,f.label,f.qty,String(m),main+'#'+encodeURI(k)])}})}
+    if(miss.length)sheet('Faltan',[['PROJECT',26],['PIECE',30],['QTY',8],['FALTAN',10],['QR',60]],miss);
     const buf=await wb.xlsx.writeBuffer();
     const fn=('Escaneo '+S.proj+(V.fPL?' PL '+V.fPL:'')+(V.fBatch?' '+V.fBatch:'')+' '+d+'-'+mo+'-'+y).replace(/[\\/:*?"<>|]+/g,'-')+'.xlsx';
     lastFile=new File([buf],fn,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
@@ -10384,13 +10402,21 @@ $('excel').addEventListener('click',async()=>{if(!scans.length){toast('Todavía 
   }catch(e){toast('No pude generar el Excel')}});
 
 /* ---- list actions ---- */
-$('list').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;const at=+b.dataset.del;
+$('list').addEventListener('click',async e=>{const qb=e.target.closest('[data-qty]');if(qb){const s=scans.find(x=>x.at===+qb.dataset.qty);if(!s)return;const f=info(s.key),E=expOf(s.base,s.key);
+    const fromList=!!(lists[s.base]&&lists[s.base].exp[s.key]);
+    const r=await ask('Cantidad',f.label,`<div class="row2"><div><label for="fQty">Escaneadas</label><input id="fQty" type="number" inputmode="numeric" min="1" value="${N(s)}"></div><div><label for="fExp">Deben ser${fromList?' (lista)':''}</label><input id="fExp" type="number" inputmode="numeric" min="0" value="${E||''}" placeholder="Para la alerta"${fromList?' readonly':''}></div></div>`,[{label:'Cancelar'},{label:'Guardar',v:'ok',go:true}]);
+    if(r&&+r.vals.fQty>0){s.n=Math.round(+r.vals.fQty);if(!fromList)s.exp=Math.max(0,Math.round(+r.vals.fExp||0));hist=hist.filter(h=>h.at!==s.at);save();render();
+      const E2=expOf(s.base,s.key);if(E2&&s.n>E2){flash('over','⚠ TE PASASTE: '+f.label,'Llevas '+s.n+' y deben ser '+E2);beep(300,220,3);buzz([300,120,300])}else toast(f.label+' ×'+s.n+(E2?' de '+E2:''))}return}
+  const b=e.target.closest('[data-del]');if(!b)return;const at=+b.dataset.del;
   if(sureId!==at){sureId=at;render();setTimeout(()=>{if(sureId===at){sureId=null;render()}},3500);return}
-  sureId=null;scans=scans.filter(s=>s.at!==at);save();render();toast('Borrado')});
-$('undo').addEventListener('click',()=>{const s=scans.pop();if(!s){toast('No hay nada que deshacer');return}save();render();toast('Quité: '+info(s.key).label)});
+  sureId=null;scans=scans.filter(s=>s.at!==at);hist=hist.filter(h=>h.at!==at);save();render();toast('Borrado')});
+$('undo').addEventListener('click',()=>{const h=hist.pop();
+  if(h&&h.t==='inc'){const s=scans.find(x=>x.at===h.at);if(s){s.n=Math.max(1,N(s)-1);save();render();toast('Quité 1: '+info(s.key).label+' ×'+s.n);return}}
+  const s=h?scans.find(x=>x.at===h.at):scans[scans.length-1];if(!s){toast('No hay nada que deshacer');return}
+  scans=scans.filter(x=>x!==s);save();render();toast('Quité: '+info(s.key).label)});
 $('clear').addEventListener('click',async()=>{if(!scans.length){toast('La lista ya está vacía');return}
   const r=await ask('¿Empezar lista nueva?',`Se borran los ${scans.length} escaneos de este teléfono. Genera el Excel antes si lo necesitas.`,'',[{label:'Cancelar'},{label:'Sí, borrar',v:'y',go:true}]);
-  if(!r)return;scans=[];save();render();toast('Lista nueva')});
+  if(!r)return;scans=[];hist=[];save();render();toast('Lista nueva')});
 $('q').addEventListener('input',render);
 render();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
