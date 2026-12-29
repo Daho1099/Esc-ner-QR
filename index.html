@@ -52,6 +52,12 @@ main{padding:8px 16px calc(96px + env(safe-area-inset-bottom))}
 .it .qn{min-height:32px;padding:2px 10px;margin-left:6px;font-size:14px;border-radius:99px;background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .it.over{background:#ffe3e3;color:#18181b}.it.over .p span{color:#7d0d12;font-weight:700}.it.done .qn{background:#12a150;border-color:#12a150;color:#fff}
 .it button.sure{background:var(--red);border-color:var(--red);color:#fff}
+.it .act{display:flex;gap:6px}.it .see{border-color:var(--red);color:var(--red)}
+#view{position:fixed;inset:0;z-index:8;background:var(--bg);display:flex;flex-direction:column}
+#view .vb{background:var(--red);color:#fff;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;display:flex;align-items:center;gap:10px}
+#view .vb b{flex:1;overflow-wrap:anywhere;font-size:15px;line-height:1.2}
+#view .vb button,#view .vb a{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);border-radius:10px;min-height:44px;padding:8px 12px;font-size:15px;font-weight:700;text-decoration:none;display:flex;align-items:center;white-space:nowrap}
+#view iframe{flex:1;width:100%;border:0;background:#fff}
 .empty{padding:26px 8px;text-align:center;color:var(--mute)}
 .empty b{display:block;color:var(--ink);font-size:19px;margin-bottom:4px}
 .foot{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px}
@@ -99,6 +105,10 @@ dialog label{display:block;font-size:13px;font-weight:700;margin:10px 0 4px}
   <button id="undo" type="button">Deshacer</button>
   <button id="excel" class="go" type="button">Generar Excel</button>
   <button id="clear" type="button">Nueva</button>
+</div>
+<div id="view" role="dialog" aria-modal="true" aria-labelledby="vName" hidden>
+  <div class="vb"><button id="vBack" type="button">← Volver</button><b id="vName"></b><a id="vOut" target="_blank" rel="noopener">Abrir aparte</a></div>
+  <iframe id="vFrame" title="Información de la pieza" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads" allow="fullscreen"></iframe>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -10292,12 +10302,20 @@ function render(){const q=$('q').value.trim().toLowerCase();
   const rs=scans.map((s,i)=>({s,i})).filter(({s})=>!q||s.key.toLowerCase().includes(q)).reverse();
   $('list').innerHTML=rs.length?rs.slice(0,300).map(({s,i})=>{const f=info(s.key),d=new Date(s.at);const out=lists[s.base]&&!lists[s.base].set.has(s.key);
     const E=expOf(s.base,s.key),cl=E&&N(s)>E?' over':E&&N(s)===E?' done':'';
-    return `<div class="it${cl}"><span class="k">${i+1}</span><div class="p">${esc(f.label)}${f.qty?`<small>${esc(f.qty)}</small>`:''}${(N(s)>1||isRep(s.base,s.key))?` <button type="button" class="qn" data-qty="${s.at}">×${N(s).toLocaleString('es-MX')}${E?' de '+E.toLocaleString('es-MX'):''}</button>`:''}<span>${cl===' over'?'⚠ '+esc(stOf(s))+' · ':''}${d.toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}${bases.length>1?' · '+esc(nameOf(s.base)):''}${out?' · fuera de la lista':''}</span></div><button type="button" data-del="${s.at}" class="${sureId===s.at?'sure':''}">${sureId===s.at?'¿Borrar?':'✕'}</button></div>`}).join('')
+    return `<div class="it${cl}"><span class="k">${i+1}</span><div class="p">${esc(f.label)}${f.qty?`<small>${esc(f.qty)}</small>`:''}${(N(s)>1||isRep(s.base,s.key))?` <button type="button" class="qn" data-qty="${s.at}">×${N(s).toLocaleString('es-MX')}${E?' de '+E.toLocaleString('es-MX'):''}</button>`:''}<span>${pnOf(s.base,s.key)?'<b style="color:var(--ink);font-weight:600">'+esc(pnOf(s.base,s.key))+'</b> · ':''}${cl===' over'?'⚠ '+esc(stOf(s))+' · ':''}${d.toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}${bases.length>1?' · '+esc(nameOf(s.base)):''}${out?' · fuera de la lista':''}</span></div><div class="act"><button type="button" class="see" data-see="${s.at}" aria-label="Ver ${esc(f.label)}">Ver</button><button type="button" data-del="${s.at}" aria-label="Borrar ${esc(f.label)}" class="${sureId===s.at?'sure':''}">${sureId===s.at?'¿Borrar?':'✕'}</button></div></div>`}).join('')
     :`<div class="empty"><b>${q?'Nada coincide':'Lista vacía'}</b>${q?'':'Abre la cámara y apunta a los QR.'}</div>`;}
 const save=()=>ls.set('esc_scans',scans);
 const prepList=L=>{L.set=new Set(L.items);L.exp={};L.items.forEach(k=>L.exp[k]=(L.exp[k]||0)+1);return L};
 for(const b in lists)prepList(lists[b]);
 let hist=[];
+/* nombre de la pieza: sale de la misma página del QR (visor), una vez por proyecto */
+let pnames=ls.get('esc_pnames',{});const pnGet={};
+function loadNames(base){let u;try{u=new URL(base)}catch{return}if(!/\.github\.io$/i.test(u.hostname)||pnGet[base])return;pnGet[base]=1;
+  fetch(u.origin+u.pathname,{cache:'no-cache'}).then(r=>r.ok?r.text():'').then(t=>{const m=t.match(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/);if(!m)return;const d=JSON.parse(m[1]),o={};
+    const nk=x=>String(x||'').trim().toUpperCase();const pr={};(d.parts||[]).forEach(p=>{pr[nk(p.mark)]=p;if(!o[nk(p.mark)])o[nk(p.mark)]=[p.kind,p.prof].filter(Boolean).join(' · ')});
+    (d.asms||[]).forEach(a=>{const mp=pr[nk(a.main)];o[nk(a.mark)]=[String(a.name||'').replace(/_/g,' '),mp&&mp.prof].filter(Boolean).join(' · ')});
+    pnames[base]=o;ls.set('esc_pnames',pnames);render()}).catch(()=>{pnGet[base]=0})}
+const pnOf=(base,key)=>{const o=pnames[base];if(!o){loadNames(base);return''}return o[String(key).split('~')[0].trim().toUpperCase()]||''};
 
 /* ---- scanning ---- */
 let badAt=0;const seen={};
@@ -10322,12 +10340,12 @@ function onCode(txt){const now=Date.now(),prev=seen[txt]||0;seen[txt]=now;
 const vid=$('vid'),cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
 let stream=null,det=null,running=false,busy=false,lastTick=0;
 if('BarcodeDetector' in window){try{BarcodeDetector.getSupportedFormats().then(f=>{if(f.includes('qr_code'))det=new BarcodeDetector({formats:['qr_code']})}).catch(()=>{})}catch{}}
-async function tick(t){if(!running)return;requestAnimationFrame(tick);if(vid.paused&&vid.srcObject){try{vid.play().catch(()=>{})}catch{}}if(busy||t-lastTick<90||vid.readyState<2||!vid.videoWidth)return;lastTick=t;busy=true;
+async function tick(t){if(!running)return;requestAnimationFrame(tick);if(vid.paused&&vid.srcObject){try{vid.play().catch(()=>{})}catch{}}if(!$('view').hidden||busy||t-lastTick<90||vid.readyState<2||!vid.videoWidth)return;lastTick=t;busy=true;
   try{let txt=null;
     if(det){const r=await det.detect(vid);if(r&&r[0])txt=r[0].rawValue}
     else{const vw=vid.videoWidth,vh=vid.videoHeight,s=Math.min(vw,vh)*.8,sz=Math.min(640,s);cv.width=cv.height=sz;
       cx.drawImage(vid,(vw-s)/2,(vh-s)/2,s,s,0,0,sz,sz);const d=cx.getImageData(0,0,sz,sz);const r=jsQR(d.data,sz,sz,{inversionAttempts:'dontInvert'});if(r)txt=r.data}
-    if(txt)onCode(txt)}catch{}busy=false}
+    if(txt&&$('view').hidden)onCode(txt)}catch{}busy=false}
 async function startCam(){const m=$('startMsg');
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){m.textContent='Este navegador no deja usar la cámara aquí. Abre el archivo desde una página https (no como archivo suelto).';return}
   try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
@@ -10387,8 +10405,8 @@ $('excel').addEventListener('click',async()=>{if(!scans.length){toast('Todavía 
     const sheet=(nm,cols,rows)=>{const ws=wb.addWorksheet(nm);ws.columns=cols.map(([h,w])=>({header:h,width:w}));rows.forEach(r=>ws.addRow(r));
       ws.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF6B2FA0'}}});
       ws.eachRow(r=>r.eachCell(c=>{c.numFmt='@'}));ws.views=[{state:'frozen',ySplit:1}];ws.autoFilter={from:{row:1,column:1},to:{row:1,column:cols.length}};return ws};
-    sheet('Escaneo',[['PROJECT',26],['PIECE',30],['QTY',8],['CANTIDAD',10],['DEBEN SER',10],['ESTADO',14],['PACKING LIST',14],['BATCH',14],['FECHA',12],['HORA',10],['QR',60]],
-      scans.map(s=>{const f=info(s.key);return[nameOf(s.base),f.label,f.qty,String(N(s)),String(expOf(s.base,s.key)||''),stOf(s),V.fPL,V.fBatch,fecha,new Date(s.at).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}),s.raw]}));
+    sheet('Escaneo',[['PROJECT',26],['PIECE',30],['QTY',8],['NOMBRE',26],['CANTIDAD',10],['DEBEN SER',10],['ESTADO',14],['PACKING LIST',14],['BATCH',14],['FECHA',12],['HORA',10],['QR',60]],
+      scans.map(s=>{const f=info(s.key);return[nameOf(s.base),f.label,f.qty,pnOf(s.base,s.key),String(N(s)),String(expOf(s.base,s.key)||''),stOf(s),V.fPL,V.fBatch,fecha,new Date(s.at).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}),s.raw]}));
     const miss=[];if(L){const got={};ms.forEach(s=>got[s.key]=(got[s.key]||0)+N(s));Object.keys(L.exp).forEach(k=>{const m=L.exp[k]-(got[k]||0);if(m>0){const f=info(k);miss.push([S.proj,f.label,f.qty,String(m),main+'#'+encodeURI(k)])}})}
     if(miss.length)sheet('Faltan',[['PROJECT',26],['PIECE',30],['QTY',8],['FALTAN',10],['QR',60]],miss);
     const buf=await wb.xlsx.writeBuffer();
@@ -10401,8 +10419,18 @@ $('excel').addEventListener('click',async()=>{if(!scans.length){toast('Todavía 
     else if(r2&&r2.v==='dl')shareOrSave(lastFile);
   }catch(e){toast('No pude generar el Excel')}});
 
+/* ---- ver pieza: la misma página que abre el QR ---- */
+function openView(s){const f=info(s.key),u=s.raw;if(!/^https?:\/\//i.test(u)){toast('Este QR no trae un link que se pueda abrir');return}
+  let host='';try{host=new URL(u).hostname}catch{}
+  if(!/\.github\.io$/i.test(host)){window.open(u,'_blank','noopener');return} /* otras páginas no se dejan mostrar aquí dentro */
+  $('vName').textContent=f.label+(f.qty?'  '+f.qty:'');$('vOut').href=u;$('view').hidden=false;$('vFrame').src=u;$('vBack').focus()}
+function closeView(){$('view').hidden=true;$('vFrame').src='about:blank';const n=Date.now();for(const k in seen)seen[k]=n} /* que no cuente otra vez el sticker que quedó enfrente */
+$('vBack').addEventListener('click',closeView);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('view').hidden)closeView()});
+
 /* ---- list actions ---- */
-$('list').addEventListener('click',async e=>{const qb=e.target.closest('[data-qty]');if(qb){const s=scans.find(x=>x.at===+qb.dataset.qty);if(!s)return;const f=info(s.key),E=expOf(s.base,s.key);
+$('list').addEventListener('click',async e=>{const vb=e.target.closest('[data-see]');if(vb){const s=scans.find(x=>x.at===+vb.dataset.see);if(s)openView(s);return}
+  const qb=e.target.closest('[data-qty]');if(qb){const s=scans.find(x=>x.at===+qb.dataset.qty);if(!s)return;const f=info(s.key),E=expOf(s.base,s.key);
     const fromList=!!(lists[s.base]&&lists[s.base].exp[s.key]);
     const r=await ask('Cantidad',f.label,`<div class="row2"><div><label for="fQty">Escaneadas</label><input id="fQty" type="number" inputmode="numeric" min="1" value="${N(s)}"></div><div><label for="fExp">Deben ser${fromList?' (lista)':''}</label><input id="fExp" type="number" inputmode="numeric" min="0" value="${E||''}" placeholder="Para la alerta"${fromList?' readonly':''}></div></div>`,[{label:'Cancelar'},{label:'Guardar',v:'ok',go:true}]);
     if(r&&+r.vals.fQty>0){s.n=Math.round(+r.vals.fQty);if(!fromList)s.exp=Math.max(0,Math.round(+r.vals.fExp||0));hist=hist.filter(h=>h.at!==s.at);save();render();
